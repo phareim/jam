@@ -42,6 +42,7 @@
       type="button"
       class="px-btn px-btn--pink i-play"
       :class="{ on: playing }"
+      :style="playing ? { '--pulse': beatPulse } : undefined"
       :title="playing ? 'STOP [SPACE]' : 'PLAY [SPACE]'"
       :aria-label="playing ? 'Stop' : 'Play'"
       @click="toggle()"
@@ -86,6 +87,31 @@
       >{{ n }}</button>
     </div>
     <IntensityBar class="i-int" />
+    <PxPop class="i-vibe" label="★ VIBE" tone="gold" :width="288" title="INSTANT PLAYABLE GROOVE STARTERS">
+      <template #default="{ close }">
+        <div class="vibes">
+          <button
+            v-for="v in STARTER_VIBES"
+            :key="v.id"
+            type="button"
+            class="vibes__item"
+            :style="{ '--acc': v.accent }"
+            @click="loadStarter(v.id, { autoplay: true }); close()"
+          >
+            <span class="vibes__name">{{ v.name }}</span>
+            <span class="vibes__blurb">{{ v.blurb }}</span>
+          </button>
+          <button
+            type="button"
+            class="vibes__item vibes__item--rand"
+            @click="loadStarter('random', { autoplay: true, random: true, includeMelody: true }); close()"
+          >
+            <span class="vibes__name">★ SURPRISE ME</span>
+            <span class="vibes__blurb">Fresh beat, bass, chords &amp; melody</span>
+          </button>
+        </div>
+      </template>
+    </PxPop>
     <button type="button" class="px-btn px-btn--gold i-grow" title="GROW THE LAYERS NO TRACK PLAYS YET, WITH THE RADIO'S COMPOSER" @click="grow()">
       <PxGlyph name="grow" /> GROW
     </button>
@@ -105,11 +131,12 @@
  * phones two rows of essentials with the rest behind MORE.
  */
 import { computed, ref } from 'vue'
+import { STARTER_VIBES } from '~/utils/starters.ts'
 
 const jam = useJam()
 const {
-  piece, playing, recording, click, countIn, controls, position, saveState, remoteDirty, canUndo, canRedo,
-  toggle, toggleRecord, setClick, setCountIn, setName, setSwing, setPhrases, setSpace, setGrit, grow, saveRemote,
+  piece, playing, recording, click, countIn, controls, position, beatPulse, saveState, remoteDirty, canUndo, canRedo,
+  toggle, toggleRecord, setClick, setCountIn, setName, setSwing, setPhrases, setSpace, setGrit, grow, loadStarter, saveRemote,
 } = jam
 const { allowed, loginUrl } = useAuth()
 const dialogs = useDialogs()
@@ -159,7 +186,16 @@ function doRedo(): void { const l = jam.redo(); if (l) jam.say(`REDO ${l.toUpper
 .i-save { min-width: 72px; }
 
 .i-play { min-width: 104px; }
-.i-play.on, .i-play.on:hover { color: var(--bg); background: var(--pink); box-shadow: 0 -2px 0 0 var(--pink), 0 2px 0 0 var(--pink), -2px 0 0 0 var(--pink), 2px 0 0 0 var(--pink), 0 0 14px color-mix(in srgb, var(--pink) 55%, transparent); }
+.i-play.on, .i-play.on:hover {
+  color: var(--bg);
+  background: var(--pink);
+  box-shadow:
+    0 -2px 0 0 var(--pink),
+    0 2px 0 0 var(--pink),
+    -2px 0 0 0 var(--pink),
+    2px 0 0 0 var(--pink),
+    0 0 calc(12px + var(--pulse, 0) * 14px) color-mix(in srgb, var(--pink) calc(52% + var(--pulse, 0) * 38%), transparent);
+}
 .i-rec { display: inline-flex; align-items: center; gap: 6px; }
 
 .i-swing { width: 176px; margin-right: 8px; }
@@ -168,6 +204,25 @@ function doRedo(): void { const l = jam.redo(); if (l) jam.say(`REDO ${l.toUpper
 .i-grow { display: inline-flex; align-items: center; gap: 8px; }
 .i-space, .i-grit { width: 176px; }
 .i-more { display: none; }
+
+.vibes { display: grid; gap: 4px; }
+.vibes__item {
+  --acc: var(--gold);
+  display: grid;
+  gap: 2px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  background: var(--bg-2);
+  box-shadow: inset 4px 0 0 0 var(--acc);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.vibes__item:hover, .vibes__item:focus-visible { outline: none; background: var(--bg-3); }
+.vibes__item--rand { --acc: var(--gold); background: color-mix(in srgb, var(--gold) 12%, var(--bg-2)); }
+.vibes__name { color: var(--acc); }
+.vibes__blurb { color: var(--muted); text-transform: none; }
 
 .menu { display: grid; gap: 2px; }
 .menu__item {
@@ -198,14 +253,14 @@ function doRedo(): void { const l = jam.redo(); if (l) jam.say(`REDO ${l.toUpper
 .i-menu { order: 1; } .i-name { order: 2; } .i-kept { order: 3; } .i-save { order: 4; }
 .i-play { order: 5; } .i-rec { order: 6; } .i-click { order: 7; } .i-count { order: 8; } .i-bpm { order: 9; }
 .i-fill { order: 10; } .i-undo { order: 11; } .i-redo { order: 12; } .br1 { order: 13; }
-.i-swing { order: 14; } .i-phrases { order: 15; } .i-int { order: 16; } .i-grow { order: 17; } .i-space { order: 18; } .i-grit { order: 19; }
+.i-swing { order: 14; } .i-phrases { order: 15; } .i-int { order: 16; } .i-vibe { order: 17; } .i-grow { order: 18; } .i-space { order: 19; } .i-grit { order: 20; }
 .br2 { display: none; }
 
 @media (max-width: 1099px) {
   .i-fill { order: 5; } .i-undo { order: 6; } .i-redo { order: 7; } .br1 { order: 8; }
   .i-play { order: 9; } .i-rec { order: 10; } .i-click { order: 11; } .i-count { order: 12; } .i-bpm { order: 13; } .i-swing { order: 14; }
   .br2 { display: block; order: 15; }
-  .i-phrases { order: 16; } .i-int { order: 17; } .i-grow { order: 18; } .i-space { order: 19; } .i-grit { order: 20; }
+  .i-phrases { order: 16; } .i-int { order: 17; } .i-vibe { order: 18; } .i-grow { order: 19; } .i-space { order: 20; } .i-grit { order: 21; }
   .i-int :deep(.ib__name) { display: none; }
   .i-space, .i-grit { width: auto; flex: 1 1 130px; max-width: 220px; }
 }
@@ -216,12 +271,12 @@ function doRedo(): void { const l = jam.redo(); if (l) jam.say(`REDO ${l.toUpper
   .i-fill { order: 3; flex: 0 0 0; } .i-undo { order: 4; } .i-redo { order: 5; } .br1 { order: 6; }
   .i-play { order: 7; flex: 1 1 auto; min-width: 0; } .i-rec { order: 8; } .i-int { order: 9; } .i-more { display: block; order: 10; }
   .br2 { display: block; order: 11; }
-  .i-kept { order: 12; } .i-save { order: 13; } .i-click { order: 14; } .i-count { order: 15; } .i-bpm { order: 16; }
-  .i-swing { order: 17; } .i-phrases { order: 18; } .i-grow { order: 19; } .i-space { order: 20; } .i-grit { order: 21; }
+  .i-vibe { order: 12; } .i-grow { order: 13; } .i-kept { order: 14; } .i-save { order: 15; } .i-click { order: 16; } .i-count { order: 17; } .i-bpm { order: 18; }
+  .i-swing { order: 19; } .i-phrases { order: 20; } .i-space { order: 21; } .i-grit { order: 22; }
   .i-int :deep(.ib__name) { display: none; }
   .i-undo, .i-redo { padding: 0 6px; }
-  .i-kept, .i-save, .i-click, .i-count, .i-bpm, .i-swing, .i-phrases, .i-grow, .i-space, .i-grit, .br2 { display: none; }
-  .tp--more .i-kept, .tp--more .i-save, .tp--more .i-click, .tp--more .i-count, .tp--more .i-grow { display: inline-flex; align-items: center; }
+  .i-vibe, .i-kept, .i-save, .i-click, .i-count, .i-bpm, .i-swing, .i-phrases, .i-grow, .i-space, .i-grit, .br2 { display: none; }
+  .tp--more .i-vibe, .tp--more .i-kept, .tp--more .i-save, .tp--more .i-click, .tp--more .i-count, .tp--more .i-grow { display: inline-flex; align-items: center; }
   .tp--more .i-bpm, .tp--more .i-phrases, .tp--more .br2 { display: flex; }
   .tp--more .i-swing, .tp--more .i-space, .tp--more .i-grit { display: grid; flex: 1 1 150px; width: auto; max-width: none; }
 }

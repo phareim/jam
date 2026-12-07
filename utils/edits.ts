@@ -105,6 +105,33 @@ export function clearBars(p: Piece, sel: BarSelection): Piece {
   return out
 }
 
+/**
+ * Tile the selected bars across the rest of the phrase (or the whole loop if the
+ * selection already fills a full phrase). Makes turning a 1- or 2-bar riff into
+ * an 8-bar loop a single click.
+ */
+export function tileBars(p: Piece, sel: BarSelection): Piece {
+  const s = normSelection(p, sel)
+  if (!s) return p
+  const out = clonePiece(p)
+  const span = s.to - s.from + 1
+  const total = loopBars(out)
+  const phStart = Math.floor(s.from / PIECE_PHRASE_BARS) * PIECE_PHRASE_BARS
+  const phEnd = Math.min(total, phStart + PIECE_PHRASE_BARS)
+  // If selection is within a single phrase and smaller than 8 bars, tile across that phrase;
+  // otherwise tile across the whole loop.
+  const targetFrom = span < PIECE_PHRASE_BARS && s.to < phEnd ? phStart : 0
+  const targetTo = span < PIECE_PHRASE_BARS && s.to < phEnd ? phEnd : total
+  for (const id of s.trackIds) {
+    const t = out.tracks.find(x => x.id === id)!
+    const src = t.bars.slice(s.from, s.to + 1)
+    for (let b = targetFrom; b < targetTo; b++) {
+      t.bars[b] = src[((b - s.from) % span + span) % span]!
+    }
+  }
+  return out
+}
+
 /** Write bars into a track from loop bar `from` (bars past the loop end are dropped). */
 export function setBars(p: Piece, trackId: string, from: number, bars: string[]): Piece {
   const out = clonePiece(p)
@@ -177,7 +204,7 @@ export function uniqueTrackId(p: Piece, base: string): string {
   }
 }
 
-const INSTRUMENT_NAMES: Record<Instrument, string> = { piano: 'Piano', guitar: 'Guitar', bass: 'Bass', drums: 'Drums', touch: 'Touch' }
+const INSTRUMENT_NAMES: Record<Instrument, string> = { piano: 'Piano', guitar: 'Guitar', bass: 'Bass', drums: 'Drums', touch: 'Melody' }
 
 /**
  * A new empty track for an instrument (voice, kit and layer from

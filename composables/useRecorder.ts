@@ -27,9 +27,10 @@
  * bar selection (punch in and out), and a latency offset in ms added to
  * what the device reports.
  */
-import { reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import type { BarPlan, DrumHit, KitId, Layer, LiveNote, VoiceId } from '~/radio/engine/types.ts'
 import type { Instrument, Piece } from '~/radio/engine/piece/types.ts'
+import { PIECE_PHRASE_BARS } from '~/radio/engine/piece/types.ts'
 import * as E from '~/utils/edits.ts'
 import { takeBars } from '~/utils/takes.ts'
 import type { Capture, Pos, Range, TakeNote } from '~/utils/takes.ts'
@@ -85,6 +86,122 @@ let pending: Entry[] = []
 const carry = new Map<string, TakeNote[]>()
 const created = new Map<Instrument, string>()
 let mark: { depth: number } | null = null
+
+// ---- retroactive capture buffer (jam freely while playing, hit KEEP to lock it in!) ----------
+
+interface RetroEntry {
+  cap: Capture
+  instrument: Instrument
+  target: string
+  kit: boolean
+  layer: Layer
+  voice?: VoiceId
+  kitId?: KitId
+  atMs: number
+}
+
+const RETRO_MAX = 256
+const RETRO_TTL_MS = 45_000
+let retroBuf: RetroEntry[] = []
+const retroTick = ref(0)
+
+function pruneRetro(): void {
+  const cutoff = Date.now() - RETRO_TTL_MS
+  if (retroBuf.length && retroBuf[0]!.atMs < cutoff) {
+    retroBuf = retroBuf.filter(e => e.atMs >= cutoff)
+  }
+  if (retroBuf.length > RETRO_MAX) retroBuf = retroBuf.slice(-RETRO_MAX)
+}
+
+function clearRetro(): void {
+  if (!retroBuf.length) return
+  retroBuf = []
+  retroTick.value++
+}
+
+/** Summary of what the player just jammed while playing (null when recording or empty). */
+const retro = computed<{ instrument: Instrument; count: number } | null>(() => {
+  void retroTick.value
+  if (!jam || jam.recording.value) return null
+  pruneRetro()
+  if (!retroBuf.length) return null
+  const last = retroBuf[retroBuf.length - 1]!
+  const count = retroBuf.filter(e => e.instrument === last.instrument).length
+  return count > 0 ? { instrument: last.instrument, count } : null
+})
+
+/**
+ * Commit the most recently played instrument's live jam into a track (one undo step).
+ * If the jam only covered 1–4 bars of an empty/new track, automatically tiles it across
+ * the phrase so the groove keeps playing!
+ */
+function captureRetro(opts: { tile?: boolean } = {}): boolean {
+  install()
+  const j = jam!
+  pruneRetro()
+  if (!retroBuf.length) return false
+  const lastInst = retroBuf[retroBuf.length - 1]!.instrument
+  // Keep only the latest pass (last 8 bars by abs bar) for this instrument.
+  const all = retroBuf.filter(e => e.instrument === lastInst)
+  const maxAbs = Math.max(...all.map(e => e.cap.at.abs))
+  const n = j.loopBars()
+  const mine = all.filter(e => e.cap.at.abs > maxAbs - n)
+  if (!mine.length) return false
+
+  let next: Piece = j.piece.value
+  const sample = mine[mine.length - 1]!
+  let trackId = sample.target
+  let isNew = false
+  if (trackId.startsWith('new:') || !next.tracks.some(t => t.id === trackId)) {
+    if (next.tracks.length >= 24) { j.say('24 TRACKS IS THE MOST', 'warn'); return false }
+    const t = E.newTrack(next, {
+      instrument: lastInst,
+      layer: sample.layer,
+      voice: sample.voice,
+      kit: sample.kitId,
+      source: 'played',
+      enter: Math.min(2, next.intensity) as Piece['intensity'],
+    })
+    next = { ...next, tracks: [...next.tracks, t] }
+    trackId = t.id
+    isNew = true
+  }
+  const track = next.tracks.find(t => t.id === trackId)
+  if (!track) return false
+  const wasEmpty = track.bars.every(b => !b.trim())
+
+  const r = takeBars(track.bars, !!track.kit, mine.map(e => e.cap), {
+    loopBars: n,
+    range: { from: 0, to: n - 1 },
+    mode: 'overdub',
+    grid: track.kit ? 1 : (GRID[settings.quantize] || 1),
+    strength: settings.quantize === 'off' ? 0.75 : settings.strength,
+  })
+  if (!r.count) return false
+  next = E.setBars(next, trackId, 0, r.bars)
+
+  // If you jammed a quick 1-, 2-, or 4-bar riff on an empty track, tile it across the phrase!
+  if (opts.tile !== false && (isNew || wasEmpty)) {
+    const filledIdx = r.bars.map((b, i) => (b.trim() ? i : -1)).filter(i => i >= 0)
+    if (filledIdx.length) {
+      const from = filledIdx[0]!
+      const to = filledIdx[filledIdx.length - 1]!
+      const span = to - from + 1
+      if (span <= 4 && Math.floor(from / PIECE_PHRASE_BARS) === Math.floor(to / PIECE_PHRASE_BARS)) {
+        // Round span up to musical power-of-two (1, 2, or 4 bars) so loops feel natural.
+        const musicalSpan = span === 1 ? 1 : span === 2 ? 2 : 4
+        const end = Math.min((Math.floor(from / PIECE_PHRASE_BARS) + 1) * PIECE_PHRASE_BARS - 1, from + musicalSpan - 1)
+        next = E.tileBars(next, { trackIds: [trackId], from, to: end })
+      }
+    }
+  }
+
+  j.commit(next, 'capture jam')
+  if (j.armed.value !== trackId) j.arm(trackId)
+  clearRetro()
+  j.say(`KEPT ${r.count} NOTE${r.count === 1 ? '' : 'S'} IN ${track.name.toUpperCase()}`, 'gold')
+  return true
+}
 
 let jam: ReturnType<typeof useJam> | null = null
 let installed = false
@@ -252,9 +369,10 @@ function install(): void {
   Object.assign(sounds, load<Partial<Record<Instrument, string>>>(LS_SOUNDS, {}))
   watch(settings, s => save(LS_REC, { ...s }), { deep: true })
   jam.onBar(onPlayerBar)
-  watch(jam.recording, (on) => { if (on) startTake(); else endTake() }, { flush: 'sync' })
+  watch(jam.recording, (on) => { if (on) { clearRetro(); startTake() } else endTake() }, { flush: 'sync' })
+  watch(() => jam!.piece.value.id, () => clearRetro())
   if (jam.recording.value) startTake()
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__rec = { settings, sounds, target, play }
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__rec = { settings, sounds, target, play, retro, captureRetro }
 }
 
 function sanitize(s: Partial<RecSettings>): RecSettings {
@@ -302,6 +420,7 @@ function play(i: Instrument, what: { midi: number } | { hit: DrumHit }, vel: num
   else if (t.voice && 'midi' in what) note = j.live(t.layer, { voice: t.voice, midi: what.midi }, v, pan)
   else return NOOP
   let entry: Entry | null = null
+  let retroEntry: RetroEntry | null = null
   if (active && j.recording.value) {
     const at = capturePos()
     if (at) {
@@ -317,6 +436,23 @@ function play(i: Instrument, what: { midi: number } | { hit: DrumHit }, vel: num
       }
       pending.push(entry)
     }
+  } else if (j.playing.value && !j.position.count) {
+    const at = heardPos()
+    if (at && at.loopBar >= 0) {
+      retroEntry = {
+        cap: { at, end: null, vel: v, ...('hit' in what ? { hit: what.hit } : { midi: what.midi }) },
+        instrument: i,
+        target: t.trackId ?? `new:${i}`,
+        kit: !!t.kit,
+        layer: t.layer,
+        voice: t.voice,
+        kitId: t.kit,
+        atMs: Date.now(),
+      }
+      retroBuf.push(retroEntry)
+      pruneRetro()
+      retroTick.value++
+    }
   }
   return {
     release() {
@@ -325,11 +461,15 @@ function play(i: Instrument, what: { midi: number } | { hit: DrumHit }, vel: num
         const p = heardPos()
         entry.cap.end = p ?? { ...entry.cap.at, step: entry.cap.at.step + 0.5 }
       }
+      if (retroEntry && !retroEntry.cap.end) {
+        const p = heardPos()
+        retroEntry.cap.end = p ?? { ...retroEntry.cap.at, step: retroEntry.cap.at.step + 0.5 }
+      }
     },
   }
 }
 
 export function useRecorder() {
   install()
-  return { settings, sounds, target, setSound, play, install }
+  return { settings, sounds, target, setSound, play, install, retro, captureRetro, clearRetro }
 }

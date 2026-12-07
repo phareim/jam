@@ -1,6 +1,6 @@
 <template>
-  <DialogFrame title="HELP" :width="620" @close="emit('close')">
-    <p class="hd__lead">A LOOP OF ONE TO FOUR PHRASES OF EIGHT BARS. PLAY IN, WRITE, GROW WITH THE RADIO'S COMPOSER, OR ASK OPUS.</p>
+  <DialogFrame title="HELP" :width="640" @close="emit('close')">
+    <p class="hd__lead">PICK A ★ VIBE TO START GROOVING, TWEAK BEATS ON THE 16-STEP GRID, AND SLIDE OR SPARK CATCHY MELODIES THAT ALWAYS STAY IN KEY. JAM FREELY WHILE PLAYING — HIT ★ KEEP TO CAPTURE WHAT YOU JUST PLAYED!</p>
     <dl class="hd__keys">
       <template v-for="k in KEYS" :key="k[0]">
         <dt>{{ k[0] }}</dt>
@@ -13,7 +13,7 @@
         <dd>{{ k[1] }}</dd>
       </template>
     </dl>
-    <p class="hd__lead">IN THE GRID: TAP A BAR NUMBER TO PLAY FROM THERE. DRAG OVER BARS TO SELECT THEM (ON A TOUCH SCREEN: TAP A BAR, OR PRESS AND HOLD, THEN DRAG). A TRACK PLAYS FROM ITS LADDER STEP UP; ABOVE THE INTENSITY IT IS DIMMED AND SILENT.</p>
+    <p class="hd__lead">IN THE GRID: TAP A BAR NUMBER TO PLAY FROM THERE. DOUBLE-CLICK A BAR TO STEP EDIT. DRAG OVER BARS TO COPY, TILE ACROSS THE PHRASE, OR LOOP JUST THAT SECTION.</p>
     <template #actions>
       <button type="button" class="px-btn" @click="emit('close')">OK</button>
     </template>
@@ -21,7 +21,7 @@
 </template>
 
 <script setup lang="ts">
-/** The keys and a few words on the grid. The example of the dialog convention (see useDialogs). */
+/** The keys and quick guide to Beats, Melody, Smart Piano, Bass Groove and Retroactive Capture. */
 import DialogFrame from '~/components/dialogs/DialogFrame.vue'
 
 const emit = defineEmits<{ close: [] }>()
@@ -39,13 +39,12 @@ const KEYS: Array<[string, string]> = [
   ['?', 'THIS HELP'],
 ]
 
-/** The active instrument's keys (the physical positions of a US layout; other layouts follow position). */
 const INSTRUMENT_KEYS: Array<[string, string]> = [
-  ['PIANO', 'A W S E D F T G Y H U J K O L P ; \' PLAY C TO F · Z X OCTAVE · SHIFT ACCENTS'],
-  ['GUITAR', '1–7 PICK A CHORD · J STRUM DOWN · K STRUM UP'],
-  ['BASS', 'THE PIANO KEYS, AN OCTAVE LOWER'],
-  ['DRUMS', 'Q W E R / A S D F / Z X C V, THE PADS AS LAID OUT'],
-  ['TOUCH', 'A S D F G H J K L PLAY SCALE STEPS 1–9'],
+  ['BEATS', 'TAP OR DRAG STEPS IN SEQ · ★ SPICE MUTATES · PADS: QWER / ASDF / ZXCV (+ ROLL)'],
+  ['MELODY', 'SWEET / SCALE / CHORD LOCK · GLIDE / PULSE / ARP / RIFF · ★ HOOK · A–L + Z/X OCTAVE'],
+  ['PIANO', 'SMART SCALE KEYS (A–\') · CHORDS (1–7 OR A–J, WITH PAD/STAB/ARP) · FULL KEYS'],
+  ['BASS', 'GROOVE PADS (A–K) FOLLOW EVERY CHORD · ★ LINE LOCKS TO YOUR KICK · FRETS'],
+  ['GUITAR', '1–7 PICK A CHORD · SWIPE OR AUTO GROOVE/PICK · J STRUM DOWN · K STRUM UP'],
 ]
 </script>
 

@@ -1,11 +1,13 @@
 # jam.phareim.no
 
-An instrument on the radio's engine. A loop of one to four phrases of eight
-bars; tracks you play in (piano, guitar, bass, drum pads, a touch lead),
-write in a step editor, pull from a library of the radio's patterns, grow
-with the radio's composer up the intensity ladder, or ask Opus to write. A
-piece can become a radio channel: Opus distils it into a landscape, and a
-painter paints its place from the "feel" conversation.
+An approachable instrument on the radio's engine. Opens with a ready-to-play
+backing groove (or pick one of six curated **★ VIBE** starters / **★ SURPRISE ME**):
+shape beats on a live 16-step beat machine, play no-wrong-notes melody lines
+with live rhythmic groove/arpeggio steering, spark catchy call-and-response
+hooks or kick-locked basslines in one tap, jam freely and hit **★ KEEP** to
+retroactively capture what you just played, grow layers with the radio's
+composer, or ask Opus. A piece can become a radio channel: Opus distils it
+into a landscape, and a painter paints its place from the "feel" conversation.
 
 The sister of [radio.phareim.no](https://radio.phareim.no). The music runs
 client-side on the radio's engine, included as the git submodule `radio/`;
@@ -18,42 +20,55 @@ radio/                      git submodule phareim/radio (engine/, engine/piece/,
 pages/index.vue             the shell, JamApp inside <ClientOnly>
 components/
   JamApp.client.vue         layout: transport, harmony, arrangement, instrument dock, dialogs
-  Transport.vue             play, rec, click, count-in, bpm, swing, phrases, intensity, grow, space/grit, undo, save, the JAM menu
-  Harmony.vue               key, scale, one chord progression per phrase, chord chips, presets
-  Arrangement.vue           tracks × bars (TrackRow, BarCell, TrackLadder, Playhead, SelectionBar)
-  InstrumentDock.vue        tabs; mounts components/instruments/Instrument<Name>.vue lazily
-  instruments/              Piano, Guitar (notes, strum), Bass, Drums, Touch, Fretboard, InstrumentHeader, RecOptions
-  dialogs/                  New, Pieces, Library, Snippet, Step, Opus, Feel, Channel, Help (on DialogFrame)
+  Transport.vue             play (beat-pulsing), rec, click, count-in, bpm, swing, phrases, intensity, ★ VIBE, grow, space/grit, undo, save, JAM menu
+  Harmony.vue               key, scale, chord vibes, presets, chord chips, one progression per phrase, live active chord badge
+  Arrangement.vue           tracks × bars (TrackRow with live activity glow, BarCell, TrackLadder, Playhead, SelectionBar with TILE & LOOP), empty-stage Vibe starters
+  InstrumentDock.vue        tabs (BEATS, MELODY, PIANO, BASS, GUITAR), ★ KEEP retroactive capture button; mounts Instrument<Name>.vue lazily
+  instruments/
+    InstrumentDrums.vue     BEATS: live 16-step sequencer (paint-drag, 8 genre recipes, ★ SPICE mutate, auto bar-4/bar-8 fills, 6/12 rows) + 12 pads with beat-synced ROLL (1/8, 1/16, 1/16T)
+    InstrumentTouch.vue     MELODY: SWEET (pentatonic) / SCALE / CHORD lock, GLIDE / PULSE / ARP / RIFF live steering, ★ HOOK generator & SCULPT (vary, simplify, spice, oct±)
+    InstrumentPiano.vue     PIANO: SMART scale-locked keys, CHORDS one-finger voice-led pads (PAD / STAB / ARP, 7TH), classic chromatic KEYS
+    InstrumentBass.vue      BASS: GROOVE chord-smart pads + HOLD/8TH/OCT/FUNK + ★ LINE kick-locked bassline generator + 4-string FRETS
+    InstrumentGuitar.vue    GUITAR: STRUM with swipe or AUTO GROOVE/PICK rhythm + 6-string NOTES fretboard
+    Fretboard, InstrumentHeader, RecOptions
+  dialogs/                  New (Quick Vibe / Empty / Channel), Pieces, Library, Snippet, Step (+ → PHRASE), Opus, Feel, Channel, Help (on DialogFrame)
 composables/
-  useJam.ts                 the piece, undo, autosave, conductor, player, transport (API in its top comment)
-  useRecorder.ts            captures live notes into takes (utils/takes.ts)
+  useJam.ts                 piece, undo, autosave, conductor (with focused loopRange), player, live layer levels & beat pulse, starters, auto-track matching
+  useRecorder.ts            live recording (utils/takes.ts) + retroactive capture buffer (★ KEEP)
+  useGrooveClock.ts         beat- & swing-synced live step clock for Melody PULSE/ARP/RIFF, Drum ROLL, Bass GROOVE, Piano CHORD ARP, Guitar AUTO
   useKeys.ts                computer keys: transport first, then the active instrument
   useDialogs.ts             open('name', props) → components/dialogs/<Name>Dialog.vue
   useJobs.ts, useJamApi.ts  radio-api calls; Opus jobs survive a closed dialog or a reload
   useAudition.ts, useSnippets.ts, usePointers.ts, useSounding.ts
-utils/                      edits (pure piece edits), takes, voicings, keymaps — tested in tests/
+utils/
+  beats.ts                  beat recipes, step editing, Euclidean rhythms, ★ SPICE groove mutation, bar-4/bar-8 phrase fills
+  melody.ts                 SWEET/SCALE/CHORD columns, live PULSE/ARP/RIFF steering, call-and-response melody hook generator & sculpter
+  bassline.ts               chord-smart bass pads, live bass groove steering, kick-locked bassline generator
+  starters.ts               six curated Starter Vibes, random Surprise Me starter, eight one-tap Chord Vibes
+  edits.ts, takes.ts, voicings.ts, keymaps.ts — all pure modules tested in tests/
 server/api/                 proxies to radio-api, gated by requireMember (server/utils/member.ts)
 ```
 
 - One piece conductor (`radio/engine/piece/conductor.ts`) per session,
-  wrapped for the count-in, and one player with latency hint
-  'interactive'. STOP is `player.cut()` + `setIdle(true)`: nothing more is
-  planned, live notes keep sounding. PLAY and SEEK seek the conductor and
-  start a fresh bar at once.
+  wrapped for count-in and optional bar-range focus looping (`loopRange`), and
+  one player with latency hint `'interactive'`. STOP is `player.cut()` +
+  `setIdle(true)`: nothing more is planned, live notes keep sounding (and live
+  taps before PLAY open their bus immediately at unity gain).
 - A piece is plain text per bar (notation in `radio/engine/piece/types.ts`,
   `radio/docs/piece.md`). Every edit makes a new piece; undo keeps up to 100
   snapshots. Tracks go with × on their row (DEL behind the glyph on a
   phone), DEL TRACKS on a selection, or DROP EMPTY TRACKS in the JAM
-  menu; undo brings them back. The piece autosaves to localStorage (`jam.piece`, the list in
-  `jam.pieces`); members also SAVE to radio-api.
-- Recording: a note's place is `positionAt(heardTime())`, the audio time
-  minus the output latency and a user offset (REC options). Takes are
-  written at each loop wrap and when REC stops: overdub or replace,
-  quantized (drums always to sixteenths), over the loop or a selection.
-- Keys: Space play/stop, Enter record, [ ] intensity, Tab instrument,
+  menu; undo brings them back. The piece autosaves to localStorage (`jam.piece`,
+  the list in `jam.pieces`); members also SAVE to radio-api.
+- Recording & Retroactive Capture: notes place at `positionAt(heardTime())`,
+  the audio time minus output latency and user offset (REC options). Takes
+  commit at each loop wrap and on REC stop; jamming freely while playing fills
+  a rolling buffer so **★ KEEP** captures what you just played (and auto-tiles
+  short 1–4 bar riffs across the phrase).
+- Keys: Space play/stop, Enter record, `[` `]` intensity, Tab instrument,
   Ctrl/Cmd+Z undo, Ctrl/Cmd+C/V copy/paste bars, Delete clears, Shift+Delete
-  deletes the selected tracks, ? help;
-  each instrument's own keys are listed in HELP.
+  deletes selected tracks, `?` help; each instrument's own keys are listed in
+  HELP.
 - Access: anyone can play; Reader members on the allowlist save pieces and
   use Opus. In `nuxt dev` on localhost a stand-in member (`dev@localhost`)
   passes the gate so the proxies reach a local radio-api.

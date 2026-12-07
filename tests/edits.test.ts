@@ -6,7 +6,7 @@ import { emptyPiece } from '../radio/engine/piece/library.ts'
 import { validatePiece } from '../radio/engine/piece/validate.ts'
 import {
   addTracks, clearBars, copyBars, dupPhrase, mergeBar, newTrack, normSelection, pasteBars,
-  setBars, setChordBars, setPhrases, uniqueTrackId,
+  setBars, setChordBars, setPhrases, tileBars, uniqueTrackId,
 } from '../utils/edits.ts'
 
 const KICK = 'k:x.......x.......'
@@ -119,4 +119,16 @@ test('mergeBar overdubs notes and hits', () => {
   assert.equal(mergeBar(false, '0:C4:4', '0:C4:4'), '0:C4:4')
   assert.equal(mergeBar(true, KICK, SNARE), `${KICK} ${SNARE}`)
   assert.equal(mergeBar(true, 'k:x.......x.......', 'k:X...............'), 'k:X.......x.......')
+})
+
+test('tileBars repeats selected bars across the phrase', () => {
+  const p = piece()
+  const tiled = tileBars(p, { trackIds: ['keys'], from: 0, to: 1 })
+  ok(tiled)
+  assert.equal(tiled.tracks[0]!.bars[2], '0:C4+E4+G4:8')
+  assert.equal(tiled.tracks[0]!.bars[3], '0:A3:4')
+  assert.equal(tiled.tracks[0]!.bars[6], '0:C4+E4+G4:8')
+  assert.equal(tiled.tracks[0]!.bars[7], '0:A3:4')
+  // Second phrase stays untouched when tiling inside phrase 1.
+  assert.equal(tiled.tracks[0]!.bars[8], '')
 })

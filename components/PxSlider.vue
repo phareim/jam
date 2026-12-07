@@ -150,6 +150,7 @@ function key(e: KeyboardEvent): void {
   min-width: 36px;
   text-align: right;
   color: var(--pxs-c);
+  font-variant-numeric: tabular-nums;
 }
 
 .pxs__track {

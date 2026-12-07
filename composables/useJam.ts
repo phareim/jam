@@ -55,8 +55,10 @@ import { emptyPiece, INSTRUMENT_DEFAULTS } from '~/radio/engine/piece/library.ts
 import { growLadder } from '~/radio/engine/piece/grow.ts'
 import { PIECE_PHRASE_BARS } from '~/radio/engine/piece/types.ts'
 import type { Instrument, Level, Piece, Track } from '~/radio/engine/piece/types.ts'
+import { LAYERS } from '~/radio/engine/types.ts'
 import * as E from '~/utils/edits.ts'
 import type { BarSelection, Clip } from '~/utils/edits.ts'
+import { buildRandomStarter, buildStarterPiece } from '~/utils/starters.ts'
 import { load, save } from './storage'
 
 
@@ -68,7 +70,14 @@ const MAX_LOCAL = 40
 const MERGE_MS = 1500
 const SUSPEND_MS = 60_000
 const VOLUME = 0.85
-export const INSTRUMENTS: readonly Instrument[] = ['piano', 'guitar', 'bass', 'drums', 'touch']
+export const INSTRUMENTS: readonly Instrument[] = ['drums', 'touch', 'piano', 'bass', 'guitar']
+export const INSTRUMENT_LABELS: Record<Instrument, string> = {
+  drums: 'BEATS',
+  touch: 'MELODY',
+  piano: 'PIANO',
+  bass: 'BASS',
+  guitar: 'GUITAR',
+}
 
 interface Prefs { space: number; grit: number; click: boolean; countIn: boolean; instrument: Instrument }
 interface LocalEntry { id: string; name: string; updatedAt: number; piece: Piece }
@@ -94,9 +103,14 @@ const position = reactive({ bar: -1, step: 0, abs: -1, count: false })
 /** Where PLAY starts (loop bar). */
 const cursor = ref(0)
 const selection = shallowRef<BarSelection | null>(null)
+/** Optional focused loop window (loop bars, inclusive) so you can loop 1–4 bars while jamming. */
+const loopRange = shallowRef<{ from: number; to: number } | null>(null)
 const clipboard = shallowRef<Clip | null>(null)
 const armed = ref<string | null>(null)
-const instrument = ref<Instrument>('piano')
+const instrument = ref<Instrument>('touch')
+/** Live audio pulse (0..1 on kicks) and per-layer activity levels (0..1) from player.visual(). */
+const beatPulse = ref(0)
+const layerLevels = reactive<Record<Layer, number>>(Object.fromEntries(LAYERS.map(l => [l, 0])) as Record<Layer, number>)
 const composed = shallowRef<Landscape[]>([])
 const saveState = reactive({ localAt: 0, localRev: 0, remote: 'idle' as 'idle' | 'saving' | 'saved' | 'error', remoteAt: '', remoteRev: -1, rev: 0, error: '' })
 const toast = shallowRef<{ text: string; tone: Tone; n: number } | null>(null)
@@ -157,7 +171,10 @@ function createJamConductor(inner: PieceConductor): JamConductor {
       if (jc.mode === 'play') {
         const p = inner.nextBar()
         p.index = index
-        remember(index, p.meta.loopBar ?? -1)
+        const lb = p.meta.loopBar ?? -1
+        remember(index, lb)
+        const lr = loopRange.value
+        if (lr && lb >= 0 && (lb >= lr.to || lb < lr.from)) inner.seek(lr.from)
         return p
       }
       // Stopped, the player is idle and asks for nothing; should a bar be asked for anyway, it is silent.
@@ -233,11 +250,13 @@ function startAudio(idle: boolean): Promise<void> {
   })
 }
 
-/** Start the loop from `from` (default: the cursor), optionally after a count-in bar. Call from a user gesture. */
+/** Start the loop from `from` (default: the cursor, or loopRange start), optionally after a count-in bar. Call from a user gesture. */
 function play(opts: { from?: number; countIn?: boolean } = {}): Promise<void> {
   const pl = ensurePlayer()
   const n = E.loopBars(piece.value)
-  const from = ((Math.round(opts.from ?? cursor.value) % n) + n) % n
+  const lr = loopRange.value
+  const baseFrom = opts.from ?? (lr && (cursor.value < lr.from || cursor.value > lr.to) ? lr.from : cursor.value)
+  const from = ((Math.round(baseFrom) % n) + n) % n
   inner!.seek(from)
   jc!.countBars = opts.countIn ? 1 : 0
   jc!.mode = 'play'
@@ -295,20 +314,42 @@ function live(layer: Layer, sound: LiveSound, vel: number, pan?: number): LiveNo
   armSuspend()
   if (pl.playing && pl.context?.state === 'running') return pl.live(layer, sound, vel, pan) ?? NOOP
   let released = false
+  const startedAt = performance.now()
   let note: LiveNote | null = null
-  startAudio(true).then(() => { if (!released) note = pl.live(layer, sound, vel, pan) }).catch(() => {})
+  startAudio(true).then(() => {
+    if (!released) {
+      note = pl.live(layer, sound, vel, pan)
+    } else if ('kit' in sound || performance.now() - startedAt < 350) {
+      // Never swallow the very first tap while AudioContext resumes.
+      const quick = pl.live(layer, sound, vel, pan)
+      if (quick && !('kit' in sound)) setTimeout(() => quick.release(), 180)
+    }
+  }).catch(() => {})
   return { release() { released = true; note?.release() } }
 }
 
 function frame(): void {
   raf = requestAnimationFrame(frame)
   const pl = player.value
-  if (!pl || !playing.value) {
+  if (!pl) {
+    if (position.bar !== -1) position.bar = -1
+    if (position.count) position.count = false
+    if (beatPulse.value !== 0) beatPulse.value = 0
+    return
+  }
+  const v = pl.visual()
+  // Update live audio levels even when stopped (so live taps still light track meters).
+  const bp = playing.value ? Math.round(v.beat * 20) / 20 : 0
+  if (beatPulse.value !== bp) beatPulse.value = bp
+  for (const l of LAYERS) {
+    const lv = Math.round((v.levels[l] ?? 0) * 10) / 10
+    if (layerLevels[l] !== lv) layerLevels[l] = lv
+  }
+  if (!playing.value) {
     if (position.bar !== -1) position.bar = -1
     if (position.count) position.count = false
     return
   }
-  const v = pl.visual()
   const b = v.bar
   const lb = b && b.meta.loopBar !== undefined ? b.meta.loopBar : -1
   const count = !!b && b.meta.section === 'COUNT'
@@ -366,6 +407,7 @@ function setPiece(next: Piece): void {
   const n = E.loopBars(next)
   if (cursor.value >= n) cursor.value = 0
   if (selection.value) selection.value = E.normSelection(next, selection.value)
+  if (loopRange.value && (loopRange.value.from >= n || loopRange.value.to >= n)) loopRange.value = null
   if (armed.value && !next.tracks.some(t => t.id === armed.value)) armed.value = null
   scheduleAutosave()
 }
@@ -519,6 +561,14 @@ function clearBars(sel: BarSelection | null = selection.value): boolean {
   return true
 }
 
+/** Repeat the selected bars across the rest of the phrase (or loop). */
+function tileSelection(sel: BarSelection | null = selection.value): boolean {
+  if (!sel) return false
+  commit(E.tileBars(piece.value, sel), 'tile bars')
+  say('TILED ACROSS PHRASE')
+  return true
+}
+
 function copy(sel: BarSelection | null = selection.value): boolean {
   if (!sel) return false
   const c = E.copyBars(piece.value, sel)
@@ -564,6 +614,7 @@ function loadPiece(p: unknown, label = 'open'): string[] | null {
   const v = validatePiece(p)
   if (!v.ok || !v.piece) return v.errors
   selection.value = null
+  loopRange.value = null
   armed.value = null
   cursor.value = 0
   commit(v.piece, label)
@@ -573,7 +624,39 @@ function loadPiece(p: unknown, label = 'open'): string[] | null {
 
 /** Start an empty piece. */
 function newPiece(opts: { tonic?: number; mode?: Mode; bpm?: number } = {}): void {
+  loopRange.value = null
   loadPiece({ ...emptyPiece({ ...opts, id: E.newPieceId() }) }, 'new piece')
+}
+
+/** Load a curated Starter Vibe (or random surprise) so you can jam over a cool groove in one click. */
+function loadStarter(vibeId: string, opts: { autoplay?: boolean; includeMelody?: boolean; random?: boolean } = {}): void {
+  saveLocal()
+  loopRange.value = null
+  const seed = Math.floor(Math.random() * 1e9)
+  const p = opts.random
+    ? buildRandomStarter(seed, opts.includeMelody ?? true)
+    : buildStarterPiece(vibeId, { seed, includeMelody: opts.includeMelody ?? false })
+  const errs = loadPiece(p, 'vibe')
+  if (errs) { say('VIBE FAILED TO LOAD', 'warn'); return }
+  say(`${p.name.toUpperCase()} READY`, 'gold')
+  if (opts.autoplay) void play({ from: 0 })
+}
+
+/** Focus playback on a bar range (or null for the full loop). */
+function setLoopRange(range: { from: number; to: number } | null): void {
+  if (!range) {
+    loopRange.value = null
+    return
+  }
+  const n = E.loopBars(piece.value)
+  const from = Math.max(0, Math.min(n - 1, Math.min(range.from, range.to)))
+  const to = Math.max(0, Math.min(n - 1, Math.max(range.from, range.to)))
+  if (from === 0 && to === n - 1) {
+    loopRange.value = null
+    return
+  }
+  loopRange.value = { from, to }
+  if (playing.value && (position.bar < from || position.bar > to)) seek(from)
 }
 
 // ---- controls that are not part of the piece's history -----------------------------------
@@ -601,7 +684,23 @@ function eraOf(grit: number): number { return 0.5 + 0.5 * grit }
 function setGrit(v: number): void { controls.grit = v; inner?.setControls({ era: eraOf(v) }); savePrefs() }
 function setClick(on: boolean): void { click.value = on; inner?.setClick(on); savePrefs() }
 function setCountIn(on: boolean): void { countIn.value = on; savePrefs() }
-function setInstrument(i: Instrument): void { instrument.value = i; savePrefs() }
+function setInstrument(i: Instrument): void {
+  instrument.value = i
+  savePrefs()
+  if (recording.value) return
+  // Auto-match an existing track of this instrument so its kit/voice is live right away;
+  // if none exists (e.g. Melody on a fresh starter), disarm so recording makes a fresh track.
+  const match = piece.value.tracks.find((t) => {
+    if (i === 'drums') return !!t.kit
+    if (t.kit) return false
+    if (t.instrument === i) return true
+    if (i === 'bass') return t.layer === 'bass'
+    if (i === 'touch') return t.layer === 'lead'
+    if (i === 'piano') return t.layer === 'pad'
+    return false
+  })
+  armed.value = match ? match.id : null
+}
 function setSelection(sel: BarSelection | null): void { selection.value = E.normSelection(piece.value, sel) }
 function arm(id: string | null): void { armed.value = armed.value === id ? null : id }
 
@@ -731,7 +830,7 @@ function init(): void {
       setTimeout(() => say('THE SAVED PIECE DID NOT LOAD', 'warn'), 500)
     }
   }
-  if (!p) p = emptyPiece({ id: E.newPieceId() })
+  if (!p) p = buildStarterPiece('night-drive', { id: E.newPieceId(), seed: 42 })
   if (p.id === 'untitled') p = { ...p, id: E.newPieceId() }
   piece.value = p
 }
@@ -751,9 +850,12 @@ const api = {
   position,
   cursor,
   selection,
+  loopRange,
   clipboard,
   armed,
   instrument,
+  beatPulse,
+  layerLevels,
   landscapes,
   saveState,
   remoteDirty,
@@ -783,6 +885,7 @@ const api = {
   emptyTracks,
   setBars,
   clearBars,
+  tileSelection,
   copy,
   paste,
   dupPhrase,
@@ -790,12 +893,14 @@ const api = {
   setPreview,
   loadPiece,
   newPiece,
+  loadStarter,
   // transport and controls
   play,
   stop,
   toggle,
   toggleRecord,
   seek,
+  setLoopRange,
   setIntensity,
   setSpace,
   setGrit,

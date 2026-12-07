@@ -1,8 +1,8 @@
 <template>
   <div
     class="tr"
-    :class="{ 'tr--silent': silent, 'tr--armed': armed, 'tr--open': open }"
-    :style="{ '--tone': tone }"
+    :class="{ 'tr--silent': silent, 'tr--armed': armed, 'tr--open': open, 'tr--hot': activity > 0.15 }"
+    :style="{ '--tone': tone, '--act': activity }"
   >
     <div class="tr__head">
       <div class="tr__line">
@@ -74,6 +74,7 @@
           :hi="range[1]"
           :hits="hits"
           :sel="isSel((p - 1) * 8 + b - 1)"
+          @dblclick.stop="emit('edit', { trackId: track.id, bar: (p - 1) * 8 + b - 1 })"
         />
       </div>
     </div>
@@ -102,12 +103,14 @@ const props = defineProps<{
   selFrom: number | null
   selTo: number | null
 }>()
+const emit = defineEmits<{ edit: [payload: { trackId: string; bar: number }] }>()
 
 const jam = useJam()
 const open = ref(false)
 
 const armed = computed(() => jam.armed.value === props.track.id)
 const silent = computed(() => props.track.enter > props.intensity || !!props.track.mute || (props.soloing && !props.track.solo))
+const activity = computed(() => (silent.value ? 0 : jam.layerLevels[props.track.layer] ?? 0))
 const tone = computed(() => {
   const s = props.track.source
   return s === 'grown' || s === 'opus' ? 'var(--gold)' : s === 'library' ? 'var(--cyan)' : 'var(--pink)'
@@ -189,6 +192,8 @@ function setLayer(l: Layer): void { jam.updateTrack(props.track.id, { layer: l }
   box-shadow: 2px 0 0 0 var(--edge-dim);
 }
 .tr--armed .tr__head { box-shadow: 2px 0 0 0 var(--edge-dim), inset 4px 0 0 0 var(--pink); }
+.tr--hot .tr__glyph { filter: drop-shadow(0 0 6px var(--tone)); }
+.tr--hot:not(.tr--armed) .tr__head { box-shadow: 2px 0 0 0 var(--edge-dim), inset 3px 0 0 0 color-mix(in srgb, var(--tone) 75%, transparent); }
 
 .tr__line { display: flex; align-items: center; gap: 4px; min-height: 40px; min-width: 0; }
 .tr__more { display: grid; gap: 4px; padding: 4px 0 6px; }

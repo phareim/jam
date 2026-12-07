@@ -1,11 +1,49 @@
 <template>
   <DialogFrame title="NEW PIECE" :width="640" @close="emit('close')">
     <div class="nd__tabs dl-row" role="tablist">
+      <button type="button" role="tab" class="px-btn px-btn--dim" :class="{ on: tab === 'vibe' }" :aria-selected="tab === 'vibe'" @click="tab = 'vibe'">★ QUICK VIBE</button>
       <button type="button" role="tab" class="px-btn px-btn--dim" :class="{ on: tab === 'empty' }" :aria-selected="tab === 'empty'" @click="tab = 'empty'">EMPTY</button>
       <button type="button" role="tab" class="px-btn px-btn--dim" :class="{ on: tab === 'channel' }" :aria-selected="tab === 'channel'" @click="tab = 'channel'">FROM A CHANNEL</button>
     </div>
 
-    <template v-if="tab === 'empty'">
+    <template v-if="tab === 'vibe'">
+      <p class="dl-hint nd__intro">INSTANT BEAT + KICK-LOCKED BASS + CHORDS. PRESS START AND JAM YOUR MELODY RIGHT AWAY.</p>
+      <ul class="dl-list nd__places">
+        <li v-for="v in STARTER_VIBES" :key="v.id">
+          <button
+            type="button"
+            class="nd__place"
+            :class="{ on: vibe === v.id }"
+            :style="{ '--acc': v.accent }"
+            :aria-pressed="vibe === v.id"
+            @click="vibe = v.id"
+          >
+            <span class="nd__pname">{{ v.name }}</span>
+            <span class="nd__pblurb">{{ v.blurb }}</span>
+          </button>
+        </li>
+        <li>
+          <button
+            type="button"
+            class="nd__place"
+            :class="{ on: vibe === 'random' }"
+            :style="{ '--acc': '#ffd23f' }"
+            :aria-pressed="vibe === 'random'"
+            @click="vibe = 'random'"
+          >
+            <span class="nd__pname">★ SURPRISE ME</span>
+            <span class="nd__pblurb">Rolls a fresh key, beat, chords, bass and melody hook</span>
+          </button>
+        </li>
+      </ul>
+      <div class="dl-row nd__opts">
+        <button type="button" class="px-btn px-btn--dim" :class="{ on: withMelody }" :aria-pressed="withMelody" @click="withMelody = !withMelody">
+          {{ withMelody ? '✓ WITH STARTER MELODY' : 'LEAVE MELODY OPEN FOR ME' }}
+        </button>
+      </div>
+    </template>
+
+    <template v-else-if="tab === 'empty'">
       <p class="dl-sec">KEY</p>
       <div class="dl-chips nd__keys" role="radiogroup" aria-label="Key">
         <button
@@ -74,10 +112,8 @@
 
 <script setup lang="ts">
 /**
- * NEW: an empty piece (key, scale, tempo), or a piece from a radio channel
- * (the built-ins and the member's composed ones): its chords over one or
- * two phrases and its whole ladder grown as tracks. The piece that was open
- * is already in the local list (autosave), so nothing is lost.
+ * NEW: pick a Quick Vibe (instant beat + kick-locked bass + chords), start an
+ * empty piece (key, scale, tempo), or seed from a radio channel.
  */
 import { ref } from 'vue'
 import type { Mode } from '~/radio/engine/types.ts'
@@ -85,6 +121,7 @@ import { INTENSITY_NAMES } from '~/radio/engine/catalog.ts'
 import { pieceFromLandscape } from '~/radio/engine/piece/library.ts'
 import type { Level } from '~/radio/engine/piece/types.ts'
 import { newPieceId } from '~/utils/edits.ts'
+import { STARTER_VIBES } from '~/utils/starters.ts'
 import DialogFrame from '~/components/dialogs/DialogFrame.vue'
 
 const emit = defineEmits<{ close: [] }>()
@@ -101,7 +138,9 @@ const MODE_WORDS: Record<Mode, string> = {
   aeolian: 'MINOR', harmonicMinor: 'EXOTIC', phrygian: 'DARK',
 }
 
-const tab = ref<'empty' | 'channel'>('empty')
+const tab = ref<'vibe' | 'empty' | 'channel'>('vibe')
+const vibe = ref<string>('night-drive')
+const withMelody = ref(false)
 const tonic = ref(jam.piece.value.tonic)
 const mode = ref<Mode>(jam.piece.value.mode)
 const bpm = ref(jam.piece.value.bpm)
@@ -113,6 +152,15 @@ const error = ref('')
 function start(): void {
   error.value = ''
   jam.saveLocal()
+  if (tab.value === 'vibe') {
+    jam.loadStarter(vibe.value, {
+      autoplay: true,
+      random: vibe.value === 'random',
+      includeMelody: vibe.value === 'random' ? true : withMelody.value,
+    })
+    emit('close')
+    return
+  }
   if (tab.value === 'empty') {
     jam.newPiece({ tonic: tonic.value, mode: mode.value, bpm: Math.round(bpm.value) })
     jam.say('NEW PIECE')
@@ -137,6 +185,7 @@ function start(): void {
 
 <style scoped>
 .nd__tabs { margin-bottom: 4px; }
+.nd__intro { margin: 8px 0 0; }
 .nd__keys { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 6px; }
 .nd__keys .dl-chip { min-width: 0; padding: 0; }
 @media (max-width: 600px) { .nd__keys { grid-template-columns: repeat(6, minmax(0, 1fr)); } }

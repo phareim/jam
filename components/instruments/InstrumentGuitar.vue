@@ -2,8 +2,21 @@
   <div class="inst">
     <InstrumentHeader instrument="guitar">
       <div class="gt__modes" role="radiogroup" aria-label="Guitar mode">
-        <button type="button" role="radio" class="px-btn px-btn--dim" :class="{ on: mode === 'notes' }" :aria-checked="mode === 'notes'" title="PLAY FRETS" @click="setMode('notes')">NOTES</button>
         <button type="button" role="radio" class="px-btn px-btn--dim" :class="{ on: mode === 'strum' }" :aria-checked="mode === 'strum'" title="STRUM CHORDS" @click="setMode('strum')">STRUM</button>
+        <button type="button" role="radio" class="px-btn px-btn--dim" :class="{ on: mode === 'notes' }" :aria-checked="mode === 'notes'" title="PLAY FRETS" @click="setMode('notes')">NOTES</button>
+      </div>
+      <div v-if="mode === 'strum'" class="gt__modes" role="radiogroup" aria-label="Auto strum">
+        <button
+          v-for="a in AUTOS"
+          :key="a.id"
+          type="button"
+          role="radio"
+          class="px-btn px-btn--dim"
+          :class="{ on: auto === a.id }"
+          :aria-checked="auto === a.id"
+          :title="a.title"
+          @click="setAuto(a.id)"
+        >{{ a.label }}</button>
       </div>
       <button type="button" class="px-btn px-btn--dim" :class="{ on: muted }" :aria-pressed="muted" title="PALM MUTE (THE GUITAR.MUTE VOICE)" @click="toggleMute">MUTE</button>
       <div v-if="mode === 'notes'" class="pos" role="group" aria-label="Fret position">
@@ -47,7 +60,8 @@
           <span class="gt__note"><PxText :text="m === null ? 'X' : name(m)" /></span>
         </div>
         <span class="gt__big"><PxText :text="chord.symbol" /></span>
-        <span v-if="s.labels.value" class="inst-key gt__keys">{{ keyLabel(STRUM_DOWN) }} ↓ {{ keyLabel(STRUM_UP) }} ↑</span>
+        <span v-if="auto !== 'off'" class="gt__auto-hint">HOLD STRINGS FOR {{ auto.toUpperCase() }}</span>
+        <span v-else-if="s.labels.value" class="inst-key gt__keys">{{ keyLabel(STRUM_DOWN) }} ↓ {{ keyLabel(STRUM_UP) }} ↑</span>
       </div>
     </div>
   </div>
@@ -56,15 +70,10 @@
 <script setup lang="ts">
 /**
  * GUITAR, two ways:
- *   NOTES  the fretboard (Fretboard.vue): six strings E2 A2 D3 G3 B3 E4.
- *   STRUM  a chord (the one the loop plays now, or chips 1-7: the scale's
- *          chords) in an open-position shape (utils/voicings.ts), and six
- *          strings to swipe across: each string sounds as the finger
- *          crosses it, so the swipe's speed spaces the strings and its
- *          direction strums down or up; a tap plucks one string. Strummed
- *          strings ring until struck again (or 2.5 s).
- * MUTE switches the voice to guitar.mute (and back).
- * Keys: 1-7 pick a chord (again: back to NOW), J strums down, K up.
+ *   STRUM  Open-position chord shapes for the active chord (or chips 1-7)
+ *          with swipeable strings AND optional AUTO rhythm strum (GROOVE / ARP)
+ *          locked to the beat when you hold the strings!
+ *   NOTES  Six-string fretboard E2..E4.
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import type { LiveNote, VoiceId } from '~/radio/engine/types.ts'
@@ -77,13 +86,22 @@ import { load, save } from '~/composables/storage'
 const RING_MS = 2500
 const STRUM_GAP_MS = 14
 
+type AutoStrum = 'off' | 'groove' | 'arp'
+const AUTOS: Array<{ id: AutoStrum; label: string; title: string }> = [
+  { id: 'off', label: 'SWIPE', title: 'SWIPE STRINGS BY HAND' },
+  { id: 'groove', label: 'GROOVE', title: 'HOLD STRINGS FOR BEAT-SYNCED STRUMMING' },
+  { id: 'arp', label: 'PICK', title: 'HOLD STRINGS FOR FINGERPICKING ARPEGGIO' },
+]
+
 const jam = useJam()
 const rec = useRecorder()
 const s = useSounding()
 const keysApi = useKeys()
 
 const mode = ref<'notes' | 'strum'>(load<string>('jam.guitar.mode', 'strum') === 'notes' ? 'notes' : 'strum')
-function setMode(m: 'notes' | 'strum'): void { mode.value = m; save('jam.guitar.mode', m) }
+function setMode(m: 'notes' | 'strum'): void { releaseAll(); mode.value = m; save('jam.guitar.mode', m) }
+const auto = ref<AutoStrum>('off')
+function setAuto(a: AutoStrum): void { auto.value = a; if (a === 'off') strumClock.stop() }
 const first = ref(0)
 const count = ref(7)
 const board = ref<{ releaseAll(): void } | null>(null)
@@ -140,17 +158,44 @@ function strum(down: boolean, vel = 0.8): void {
   })
 }
 
+// ---- AUTO beat-locked strum / fingerpick --------------------------------------------------------
+
+let holdingAuto = 0
+const strumClock = useGrooveClock((step) => {
+  if (auto.value === 'off' || holdingAuto <= 0) return
+  if (auto.value === 'groove') {
+    // Classic acoustic groove pattern: D . . . D . U . . . U . D . U .
+    if (step === 0 || step === 4 || step === 12) strum(true, step === 0 ? 0.86 : 0.72)
+    else if (step === 6 || step === 10 || step === 14) strum(false, 0.66)
+  } else {
+    // Fingerpick arpeggio across sounding strings on eighths.
+    if (step % 2 !== 0) return
+    const activeStrings = notes.value.map((m, i) => (m !== null ? i : -1)).filter(i => i >= 0)
+    if (!activeStrings.length) return
+    const pattern = activeStrings.length >= 4
+      ? [activeStrings[0]!, activeStrings[2]!, activeStrings[3]!, activeStrings[activeStrings.length - 1]!, activeStrings[3]!, activeStrings[2]!, activeStrings[1]!, activeStrings[3]!]
+      : activeStrings
+    pluck(pattern[(step / 2) % pattern.length]!, step % 4 === 0 ? 0.82 : 0.66)
+  }
+})
+
 // ---- swiping across the strings --------------------------------------------------------------------
 
-interface Swipe { y: number; t: number; last: number }
+interface Swipe { y: number; t: number; last: number; autoHeld: boolean }
 const p = usePointers<Swipe>({
   start(e, r) {
+    if (auto.value !== 'off') {
+      holdingAuto++
+      strumClock.start()
+      return { y: e.clientY - r.top, t: e.timeStamp, last: -1, autoHeld: true }
+    }
     const y = e.clientY - r.top
     const i = Math.max(0, Math.min(5, Math.floor(y / (r.height / 6))))
     pluck(i, 0.72)
-    return { y, t: e.timeStamp, last: i }
+    return { y, t: e.timeStamp, last: i, autoHeld: false }
   },
   move(e, r, sw) {
+    if (sw.autoHeld) return
     const y = e.clientY - r.top
     const rowH = r.height / 6
     const dy = y - sw.y
@@ -169,9 +214,14 @@ const p = usePointers<Swipe>({
       pluck(i, vel)
       last = i
     }
-    return { y, t: e.timeStamp, last }
+    return { y, t: e.timeStamp, last, autoHeld: false }
   },
-  end() { /* strings ring on */ },
+  end(sw) {
+    if (sw.autoHeld) {
+      holdingAuto = Math.max(0, holdingAuto - 1)
+      if (holdingAuto === 0) strumClock.stop()
+    }
+  },
 })
 
 // ---- keys ---------------------------------------------------------------------------------------------
@@ -191,6 +241,8 @@ function keyDown(e: KeyboardEvent): boolean {
 
 function releaseAll(): void {
   p.endAll()
+  holdingAuto = 0
+  strumClock.stop()
   board.value?.releaseAll()
   for (let i = 0; i < 6; i++) damp(i)
 }
@@ -201,14 +253,13 @@ onBeforeUnmount(() => { off(); releaseAll() })
 </script>
 
 <style scoped>
-.gt__modes { display: inline-flex; gap: 6px; }
-.gt__modes .px-btn { padding: 0 10px; }
+.gt__modes { display: inline-flex; gap: 4px; }
+.gt__modes .px-btn { padding: 0 8px; }
 .pos { display: inline-flex; align-items: center; gap: 6px; }
 .pos__b { width: var(--hit); padding: 0; }
 .pos__v { min-width: 44px; text-align: center; color: var(--muted); }
 
 .gt { display: flex; gap: 8px; flex: 1 1 0; min-height: 0; }
-/* The chords: a column of chips beside the strings, two across. */
 .gt__chips {
   display: grid;
   grid-template-columns: repeat(2, 84px);
@@ -269,4 +320,9 @@ onBeforeUnmount(() => { off(); releaseAll() })
   opacity: 0.85;
 }
 .gt__keys { position: absolute; right: 16px; bottom: 4px; }
+.gt__auto-hint { position: absolute; right: 16px; bottom: 6px; color: var(--gold); pointer-events: none; }
+
+@media (max-width: 600px) {
+  .gt__chips { grid-template-columns: repeat(2, 68px); }
+}
 </style>

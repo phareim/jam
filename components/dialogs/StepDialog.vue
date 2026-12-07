@@ -77,6 +77,7 @@
 
     <template #actions>
       <button type="button" class="px-btn px-btn--dim" :disabled="!track || isEmpty" @click="clearBar">CLEAR BAR</button>
+      <button type="button" class="px-btn px-btn--dim" :disabled="!track || isEmpty" :title="kit ? 'REPEAT THIS BAR ACROSS THE PHRASE (WITH A BAR-8 FILL)' : 'REPEAT THIS BAR ACROSS THE PHRASE'" @click="tileToPhrase">→ PHRASE</button>
       <button type="button" class="px-btn px-btn--pink" :class="{ on: aud.current.value === 'step' }" :disabled="!track || isEmpty" title="HEAR THIS BAR [SPACE]" @click="playBar">{{ aud.current.value === 'step' ? '■ STOP' : '▶ PLAY BAR' }}</button>
       <button type="button" class="px-btn px-btn--dim" @click="close">DONE</button>
     </template>
@@ -101,6 +102,7 @@ import { grooveOf, notesOf } from '~/radio/engine/piece/conductor.ts'
 import { formatDrumBar, formatNoteBar, noteName, parseDrumBar, parseNoteBar } from '~/radio/engine/piece/notation.ts'
 import type { PieceNote } from '~/radio/engine/piece/types.ts'
 import { loopBars } from '~/utils/edits.ts'
+import { buildBeatPhrase } from '~/utils/beats.ts'
 import DialogFrame from '~/components/dialogs/DialogFrame.vue'
 
 const props = defineProps<{ trackId: string; bar?: number }>()
@@ -338,6 +340,17 @@ function reset(): void {
 // ---- actions -------------------------------------------------------------------------------
 
 function clearBar(): void { write('') }
+
+function tileToPhrase(): void {
+  const t = track.value
+  if (!t || isEmpty.value) return
+  const phraseStart = Math.floor(bar.value / 8) * 8
+  const bars = kit.value
+    ? buildBeatPhrase(src.value, 1, { fill: true, vary: true, seed: bar.value + 7 })
+    : Array.from({ length: 8 }, () => src.value)
+  jam.setBars(t.id, phraseStart, bars, 'tile bar')
+  jam.say(kit.value ? 'TILED BEAT + BAR-8 FILL' : 'TILED ACROSS PHRASE')
+}
 
 function playBar(): void {
   const t = track.value

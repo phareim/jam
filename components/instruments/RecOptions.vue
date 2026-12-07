@@ -84,7 +84,7 @@ const selText = computed(() => {
 <style scoped>
 .ro__btn { white-space: nowrap; }
 .ro__short { display: none; }
-@media (max-width: 700px) {
+@media (max-width: 1320px) {
   .ro__long { display: none; }
   .ro__short { display: inline; }
 }

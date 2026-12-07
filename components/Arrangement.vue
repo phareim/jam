@@ -17,7 +17,14 @@
         <div class="arr__head">
           <div ref="corner" class="arr__corner">
             <span class="px-label">{{ piece.tracks.length }} TRACK{{ piece.tracks.length === 1 ? '' : 'S' }}</span>
-            <span class="arr__loop">{{ piece.phrases * 8 }} BARS</span>
+            <button
+              v-if="loopRange"
+              type="button"
+              class="arr__loopbtn"
+              title="LOOPING SELECTED BARS — TAP TO LOOP ALL"
+              @click="jam.setLoopRange(null)"
+            >LOOP {{ loopRange.from + 1 }}-{{ loopRange.to + 1 }} ×</button>
+            <span v-else class="arr__loop">{{ piece.phrases * 8 }} BARS</span>
           </div>
           <div class="arr__bars">
             <div v-for="p in piece.phrases" :key="p" class="arr__phrase">
@@ -31,6 +38,7 @@
                   cursor: !playing && cursor === bar(p, i),
                   first: i === 1,
                   sel: !!selection && bar(p, i) >= selection.from && bar(p, i) <= selection.to,
+                  inloop: !!loopRange && bar(p, i) >= loopRange.from && bar(p, i) <= loopRange.to,
                 }"
                 data-track="*"
                 :data-bar="bar(p, i)"
@@ -52,11 +60,35 @@
           :soloing="soloing"
           :sel-from="selFor(t.id) ? selection!.from : null"
           :sel-to="selFor(t.id) ? selection!.to : null"
+          @edit="dialogs.open('step', $event)"
         />
 
         <div class="arr__add">
           <div class="arr__addbox">
-            <p v-if="!piece.tracks.length" class="arr__hint">NO TRACKS YET. ADD ONE, GROW THE LADDER, OR PICK AN INSTRUMENT BELOW AND PRESS REC.</p>
+            <div v-if="!piece.tracks.length" class="arr__starters">
+              <p class="arr__hint">PICK A VIBE FOR AN INSTANT BEAT + BASS + CHORDS, THEN JAM YOUR MELODY BELOW:</p>
+              <div class="arr__vibes">
+                <button
+                  v-for="v in STARTER_VIBES"
+                  :key="v.id"
+                  type="button"
+                  class="arr__vibe"
+                  :style="{ '--acc': v.accent }"
+                  @click="jam.loadStarter(v.id, { autoplay: true })"
+                >
+                  <span class="arr__vname">{{ v.name }}</span>
+                  <span class="arr__vblurb">{{ v.blurb }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="arr__vibe arr__vibe--rand"
+                  @click="jam.loadStarter('random', { autoplay: true, random: true, includeMelody: true })"
+                >
+                  <span class="arr__vname">★ SURPRISE ME</span>
+                  <span class="arr__vblurb">Random beat + hook</span>
+                </button>
+              </div>
+            </div>
             <div class="arr__addrow">
               <span class="px-label">ADD</span>
               <button
@@ -64,9 +96,9 @@
                 :key="i"
                 type="button"
                 class="px-btn px-btn--dim arr__addbtn"
-                :title="`A NEW ${i.toUpperCase()} TRACK`"
+                :title="`A NEW ${INSTRUMENT_LABELS[i]} TRACK`"
                 @click="add(i)"
-              ><PxGlyph :name="i" /><span class="arr__addname">{{ i.toUpperCase() }}</span></button>
+              ><PxGlyph :name="i" /><span class="arr__addname">{{ INSTRUMENT_LABELS[i] }}</span></button>
               <button type="button" class="px-btn arr__addbtn" title="PATTERNS FROM THE RADIO AND YOUR SNIPPETS" @click="dialogs.open('library')">LIBRARY</button>
               <button type="button" class="px-btn px-btn--gold arr__addbtn" title="ASK OPUS FOR A TRACK" @click="dialogs.open('opus')">OPUS</button>
             </div>
@@ -93,10 +125,11 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { phraseSpans } from '~/radio/engine/piece/chords.ts'
 import type { Instrument } from '~/radio/engine/piece/types.ts'
-import { INSTRUMENTS } from '~/composables/useJam'
+import { INSTRUMENTS, INSTRUMENT_LABELS } from '~/composables/useJam'
+import { STARTER_VIBES } from '~/utils/starters.ts'
 
 const jam = useJam()
-const { piece, position, playing, cursor, selection } = jam
+const { piece, position, playing, cursor, selection, loopRange } = jam
 const dialogs = useDialogs()
 
 const PHRASE_GAP = 6
@@ -325,7 +358,18 @@ onBeforeUnmount(() => {
   background: var(--bg);
   box-shadow: 2px 0 0 0 var(--edge-dim);
 }
-.arr__loop { color: var(--subtle); }
+.arr__loop { color: var(--subtle); font-variant-numeric: tabular-nums; }
+.arr__loopbtn {
+  padding: 2px 6px;
+  border: 0;
+  background: color-mix(in srgb, var(--gold) 22%, var(--bg));
+  box-shadow: inset 0 0 0 2px var(--gold);
+  color: var(--gold);
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.arr__loopbtn:hover { background: var(--gold); color: var(--bg); }
 
 .arr__bars { display: flex; gap: var(--phrase-gap); padding-left: var(--phrase-gap); }
 .arr__phrase { display: flex; }
@@ -352,9 +396,10 @@ onBeforeUnmount(() => {
 .arr__bar.first .arr__num { color: var(--cyan); }
 .arr__bar:hover { background: var(--bg-2); }
 .arr__bar.sel { background: color-mix(in srgb, var(--cyan) 12%, var(--bg)); }
+.arr__bar.inloop { box-shadow: inset 0 3px 0 var(--gold), inset 1px 0 0 var(--bg-3); }
 .arr__bar.cursor { box-shadow: inset 0 -3px 0 var(--cyan); }
 .arr__bar.now { background: color-mix(in srgb, var(--pink) 22%, var(--bg)); color: var(--ink); }
-.arr__num { font-size: 8px; line-height: 8px; }
+.arr__num { font-size: 8px; line-height: 8px; font-variant-numeric: tabular-nums; }
 .arr__chords { display: flex; gap: 6px; color: var(--ink); white-space: nowrap; line-height: 16px; }
 
 .arr__add {
@@ -364,11 +409,35 @@ onBeforeUnmount(() => {
 .arr__addbox {
   position: sticky;
   left: 0;
+  width: 100%;
   display: grid;
-  gap: 8px;
+  gap: 10px;
   padding: 0 calc(12px + var(--safe-r)) 0 calc(12px + var(--safe-l));
   max-width: 100vw;
 }
+.arr__starters { display: grid; gap: 6px; width: 100%; max-width: 1040px; }
+.arr__vibes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 6px;
+}
+.arr__vibe {
+  --acc: var(--cyan);
+  display: grid;
+  gap: 2px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  background: var(--bg-2);
+  box-shadow: inset 4px 0 0 0 var(--acc), inset 0 0 0 1px var(--bg-3);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.arr__vibe:hover, .arr__vibe:focus-visible { outline: none; background: var(--bg-3); box-shadow: inset 4px 0 0 0 var(--acc), inset 0 0 0 2px var(--acc); }
+.arr__vibe--rand { --acc: var(--gold); background: color-mix(in srgb, var(--gold) 12%, var(--bg-2)); }
+.arr__vname { color: var(--acc); text-shadow: 2px 2px 0 var(--bg); }
+.arr__vblurb { color: var(--muted); text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .arr__addrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .arr__addbtn { display: inline-flex; align-items: center; gap: 8px; }
 .arr__hint { margin: 0; color: var(--muted); text-shadow: 2px 2px 0 var(--bg); max-width: 640px; }

@@ -9,11 +9,18 @@
         class="dock__tab"
         :class="{ on: instrument === i }"
         :aria-selected="instrument === i"
-        :title="`${i.toUpperCase()} [TAB]`"
+        :title="`${INSTRUMENT_LABELS[i]} [TAB]`"
         @click="pick(i)"
-      ><PxGlyph :name="i" /><span class="dock__tabname">{{ i.toUpperCase() }}</span></button>
+      ><PxGlyph :name="i" /><span class="dock__tabname">{{ INSTRUMENT_LABELS[i] }}</span></button>
       <span class="dock__fill" />
-      <span class="dock__into" :class="{ rec: recording }" :title="into.title">
+      <button
+        v-if="rec.retro.value"
+        type="button"
+        class="dock__keep"
+        :title="`KEEP THE ${rec.retro.value.count} NOTES YOU JUST PLAYED`"
+        @click="rec.captureRetro({ tile: true })"
+      >★ KEEP {{ rec.retro.value.count }}</button>
+      <span v-else class="dock__into" :class="{ rec: recording }" :title="into.title">
         <span class="px-dot" /> {{ into.text }}
       </span>
       <button type="button" class="dock__fold" :title="closed ? 'SHOW THE INSTRUMENT' : 'HIDE THE INSTRUMENT'" :aria-expanded="!closed" @click="closed = !closed">{{ closed ? '▲' : '▼' }}</button>
@@ -22,7 +29,7 @@
       <component :is="active" v-if="active" :key="instrument" />
       <div v-else class="dock__none">
         <PxGlyph :name="instrument" :u="4" />
-        <p>THE {{ instrument.toUpperCase() }} IS NOT BUILT YET.</p>
+        <p>THE {{ INSTRUMENT_LABELS[instrument] }} IS NOT BUILT YET.</p>
       </div>
     </div>
   </section>
@@ -30,37 +37,20 @@
 
 <script setup lang="ts">
 /**
- * The instrument dock: tabs PIANO GUITAR BASS DRUMS TOUCH over the active
- * instrument.
- *
- * Convention: an instrument is `components/instruments/Instrument<Name>.vue`
- * (InstrumentPiano, InstrumentGuitar, InstrumentBass, InstrumentDrums,
- * InstrumentTouch). The dock loads it lazily and mounts only the active one;
- * switching tabs unmounts it, so release held notes and unregister keys in
- * onBeforeUnmount. It takes no props and fills the dock body (a flex item of
- * the body's height; `height: 100%` works). What it uses:
- *   - `useRecorder().play(instrument, { midi } | { hit }, vel)` to sound a
- *     note (returns a handle to release): the armed track's voice or kit,
- *     else the instrument's chosen sound, captured while REC is on;
- *   - `useSounding()` (chord and scale pitch classes, whether to print
- *     computer keys) and `usePointers()` (one note per finger);
- *   - `useKeys().register({ id, down, up, blur })` for its computer keys, and
- *     `useKeys().keyboardUsed` to print the key names on the keys;
- *   - pointer events with `touch-action: none` on the playing surface (the
- *     global `.inst-surface` class; several fingers at once);
- *   - `<InstrumentHeader :instrument>` on top: the track, the sound, ARM
- *     and the recording options, with a slot for its own controls.
+ * The instrument dock: tabs BEATS MELODY PIANO BASS GUITAR over the active
+ * instrument, plus a glowing ★ KEEP button whenever you just jammed live notes
+ * while the loop was playing (retroactive capture).
  */
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import type { Component } from 'vue'
 import type { Instrument } from '~/radio/engine/piece/types.ts'
-import { INSTRUMENTS } from '~/composables/useJam'
+import { INSTRUMENTS, INSTRUMENT_LABELS } from '~/composables/useJam'
 import { load, save } from '~/composables/storage'
 
 const jam = useJam()
 const { instrument, recording, armed } = jam
 // The recorder listens from here on, whichever instrument is open (or none).
-useRecorder()
+const rec = useRecorder()
 
 const loaders = import.meta.glob<{ default: Component }>('./instruments/Instrument*.vue')
 const cache = new Map<string, Component>()
@@ -128,6 +118,21 @@ const into = computed(() => {
 .dock__fill { flex: 1; }
 .dock__into { display: inline-flex; align-items: center; gap: 8px; padding: 0 8px; color: var(--subtle); white-space: nowrap; overflow: hidden; }
 .dock__into.rec { color: var(--pink); }
+.dock__keep {
+  align-self: center;
+  height: 34px;
+  padding: 0 10px;
+  margin-right: 4px;
+  border: 0;
+  background: var(--gold);
+  color: var(--bg);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--gold) 55%, transparent);
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.dock__keep:hover { filter: brightness(1.08); }
+.dock__keep:active { transform: translate(2px, 2px); }
 .dock__fold {
   width: 44px;
   border: 0;
@@ -157,9 +162,9 @@ const into = computed(() => {
 .dock--closed .dock__tabs { padding-bottom: var(--app-safe-bottom); }
 
 @media (max-width: 700px) {
-  .dock__tab { padding: 0 10px; }
+  .dock__tab { padding: 0 8px; flex: 1; justify-content: center; }
   .dock__tabname { display: none; }
   .dock__into { display: none; }
-  .dock__tab { flex: 1; justify-content: center; }
+  .dock__keep { padding: 0 8px; }
 }
 </style>

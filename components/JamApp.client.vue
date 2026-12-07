@@ -90,7 +90,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   background: var(--bg);
   text-transform: uppercase;
-  --dock-h: clamp(200px, 32vh, 320px);
+  --dock-h: clamp(248px, 41vh, 368px);
 }
 
 .app__transport { grid-area: transport; }
@@ -121,13 +121,13 @@ onBeforeUnmount(() => {
 .app__toast--gold { --px-edge: var(--gold); color: var(--gold); }
 @keyframes toast-in { from { opacity: 0; } }
 
-/* Phones and short windows: a smaller dock. */
+/* Phones and short windows: a balanced dock. */
 @media (max-height: 700px) {
-  .app { --dock-h: clamp(170px, 34vh, 240px); }
+  .app { --dock-h: clamp(208px, 40vh, 276px); }
 }
 @media (orientation: landscape) and (max-height: 500px) {
   /* A phone on its side is for playing: the instrument gets over half the screen. */
-  .app { --dock-h: 56vh; }
+  .app { --dock-h: 58vh; }
   .app__harmony { display: none; }
 }
 </style>

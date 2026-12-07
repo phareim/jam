@@ -1,13 +1,24 @@
 <template>
   <div class="ih">
+    <slot />
+    <span class="ih__sep" aria-hidden="true" />
+    <select
+      class="px-field ih__sound"
+      :value="soundNow"
+      :aria-label="`${LABEL} sound`"
+      :title="instrument === 'drums' ? 'KIT' : 'VOICE'"
+      @change="rec.setSound(instrument, ($event.target as HTMLSelectElement).value)"
+    >
+      <option v-for="s in soundList" :key="s" :value="s">{{ label(s) }}</option>
+    </select>
     <select
       class="px-field ih__track"
       :value="current?.trackId ?? ''"
-      :aria-label="`${NAME} records into`"
+      :aria-label="`${LABEL} records into`"
       title="THE TRACK THIS INSTRUMENT PLAYS AND RECORDS INTO"
       @change="pickTrack(($event.target as HTMLSelectElement).value)"
     >
-      <option value="">NEW {{ NAME }} TRACK</option>
+      <option value="">NEW {{ LABEL }}</option>
       <option v-for="t in tracks" :key="t.id" :value="t.id">{{ t.name.toUpperCase() }}</option>
     </select>
     <button
@@ -15,19 +26,9 @@
       class="px-btn px-btn--pink ih__arm"
       :class="{ on: !!current?.trackId }"
       :aria-pressed="!!current?.trackId"
-      :title="current?.trackId ? 'DISARM: THE NEXT TAKE MAKES A NEW TRACK' : `ARM A NEW ${NAME} TRACK`"
+      :title="current?.trackId ? 'DISARM: THE NEXT TAKE MAKES A NEW TRACK' : `ARM A NEW ${LABEL} TRACK`"
       @click="toggleArm"
     ><span class="px-dot" /> ARM</button>
-    <select
-      class="px-field ih__sound"
-      :value="soundNow"
-      :aria-label="`${NAME} sound`"
-      :title="instrument === 'drums' ? 'KIT' : 'VOICE'"
-      @change="rec.setSound(instrument, ($event.target as HTMLSelectElement).value)"
-    >
-      <option v-for="s in soundList" :key="s" :value="s">{{ label(s) }}</option>
-    </select>
-    <slot />
     <span class="ih__fill" />
     <RecOptions />
   </div>
@@ -35,27 +36,27 @@
 
 <script setup lang="ts">
 /**
- * The strip over each instrument: the track it plays into (the armed one
- * of its kind, or a new one: picking a track arms it), ARM, the sound
- * (voice or kit: the armed track's, or the one a new track gets), the
- * instrument's own controls (the slot) and the recording options.
+ * The strip over each instrument: its own musical controls first (via slot),
+ * then the sound picker (voice or kit), track target, ARM and recording options.
+ * Scrolls horizontally cleanly on small phones without clipping controls.
  */
 import { computed } from 'vue'
 import type { Instrument } from '~/radio/engine/piece/types.ts'
 import { KIT_IDS, VOICE_IDS } from '~/radio/engine/catalog.ts'
+import { INSTRUMENT_LABELS } from '~/composables/useJam'
 
 const props = defineProps<{ instrument: Instrument }>()
 
 const jam = useJam()
 const rec = useRecorder()
 
-const NAME = props.instrument.toUpperCase()
+const LABEL = INSTRUMENT_LABELS[props.instrument]
 
 const FAMILIES: Record<Instrument, string[]> = {
-  piano: ['keys.piano', 'keys.felt', 'lead.ep', 'pad.', 'bell.', 'mallet.', 'arp.', 'counter.'],
+  piano: ['keys.piano', 'keys.felt', 'lead.ep', 'pad.', 'bell.', 'mallet.', 'arp.', 'counter.', 'chip.pad'],
   guitar: ['guitar.', 'pluck.harp', 'mallet.'],
-  bass: ['bass.'],
-  touch: ['lead.', 'counter.', 'bell.'],
+  bass: ['bass.', 'chip.bass'],
+  touch: ['lead.', 'arp.', 'chip.lead', 'counter.', 'bell.', 'wind.', 'mallet.'],
   drums: [],
 }
 
@@ -98,7 +99,7 @@ function toggleArm(): void {
 .ih {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex: none;
   min-width: 0;
   padding: 2px 2px 8px;
@@ -108,18 +109,17 @@ function toggleArm(): void {
 }
 .ih::-webkit-scrollbar { display: none; }
 .ih > * { flex: none; }
-.ih__track { width: 220px; }
-.ih__sound { width: 170px; }
-.ih__arm { display: inline-flex; align-items: center; gap: 6px; }
+.ih__sep { width: 2px; height: 22px; background: var(--bg-3); }
+.ih__track { width: 118px; }
+.ih__sound { width: 144px; }
+.ih__arm { display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; }
 .ih__fill { flex: 1 1 0; }
 
 @media (max-width: 700px) {
   .ih { gap: 6px; }
-  .ih__track { width: 116px; order: -3; }
-  .ih__arm { order: -2; }
-  /* The recording options before the sound, so they are on screen. */
-  .ro { order: -1; }
-  .ih__sound { width: 128px; }
+  .ih__sep { display: none; }
+  .ih__sound { width: 132px; }
+  .ih__track { width: 118px; }
   .ih__fill { display: none; }
   .ih__arm { padding: 0 8px; }
 }

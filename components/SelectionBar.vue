@@ -3,6 +3,8 @@
     <span class="sb__what">{{ what }}</span>
     <button type="button" class="px-btn px-btn--dim" title="COPY [CTRL+C]" @click="doCopy">COPY</button>
     <button type="button" class="px-btn px-btn--dim" :disabled="!clipboard" title="PASTE AT THE SELECTION [CTRL+V]" @click="jam.paste()">PASTE</button>
+    <button type="button" class="px-btn px-btn--dim" title="REPEAT SELECTED BARS ACROSS THE PHRASE" @click="jam.tileSelection()">TILE</button>
+    <button type="button" class="px-btn px-btn--gold" :class="{ on: isLooping }" title="LOOP JUST THESE BARS WHILE YOU JAM" @click="toggleLoop">LOOP</button>
     <button type="button" class="px-btn px-btn--dim" title="EMPTY THESE BARS [DELETE]" @click="jam.clearBars()">CLEAR</button>
     <button type="button" class="px-btn px-btn--dim" :disabled="piece.phrases >= 4" :title="`COPY PHRASE ${phrase + 1} AFTER ITSELF`" @click="jam.dupPhrase(phrase)">DUP PHRASE</button>
     <button type="button" class="px-btn" title="KEEP THESE BARS AS A SNIPPET" @click="dialogs.open('snippet', { selection: sel })">SNIPPET</button>
@@ -34,6 +36,21 @@ const what = computed(() => {
 
 function doCopy(): void {
   if (jam.copy()) jam.say('COPIED')
+}
+
+const isLooping = computed(() => {
+  const lr = jam.loopRange.value
+  return !!lr && lr.from === sel.value.from && lr.to === sel.value.to
+})
+
+function toggleLoop(): void {
+  if (isLooping.value) {
+    jam.setLoopRange(null)
+    jam.say('LOOPING FULL PIECE')
+  } else {
+    jam.setLoopRange({ from: sel.value.from, to: sel.value.to })
+    jam.say(`LOOPING BARS ${sel.value.from + 1}-${sel.value.to + 1}`, 'gold')
+  }
 }
 </script>
 

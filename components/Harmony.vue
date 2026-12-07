@@ -34,6 +34,7 @@
       </PxPop>
 
       <button v-if="!open" type="button" class="hm__summary" title="SHOW THE CHORDS" @click="setOpen(true)">
+        <span v-if="playing" class="hm__now"><PxText :text="sounding.chord.value.symbol" /></span>
         <PxText :text="summary" />
       </button>
       <template v-if="open">
@@ -50,6 +51,23 @@
           @click="setChordBars(n)"
         >{{ n }}</button>
       </div>
+
+      <PxPop label="CHORD VIBES" tone="gold" title="ONE-TAP CHORD PROGRESSIONS" :width="280">
+        <template #default="{ close }">
+          <div class="cvibes">
+            <button
+              v-for="cv in CHORD_VIBES"
+              :key="cv.id"
+              type="button"
+              class="cvibes__btn"
+              @click="usePreset(cv.chords, cv.barsPerChord); close()"
+            >
+              <span class="cvibes__top"><span class="cvibes__name">{{ cv.name }}</span><span class="cvibes__mood">{{ cv.mood }}</span></span>
+              <PxText class="cvibes__sym" :text="presetSymbols(cv.chords, cv.barsPerChord)" />
+            </button>
+          </div>
+        </template>
+      </PxPop>
 
       <PxPop label="PRESETS" title="PROGRESSIONS FROM THE RADIO'S PLACES" :width="340">
         <template #default="{ close }">
@@ -141,10 +159,12 @@ import { BRIGHTNESS, parseProgression, pcName } from '~/radio/engine/theory.ts'
 import { BUILTIN } from '~/radio/engine/landscapes/index.ts'
 import { diatonicChords } from '~/radio/engine/piece/chords.ts'
 import { phraseChords } from '~/radio/engine/piece/library.ts'
+import { CHORD_VIBES } from '~/utils/starters.ts'
 import { load, save } from '~/composables/storage'
 
 const jam = useJam()
-const { piece, setKey, setMode, setChordBars, setChords, chordError } = jam
+const { piece, playing, setKey, setMode, setChordBars, setChords, chordError } = jam
+const sounding = useSounding()
 
 const KEY_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
 const MODE_NAMES: Record<Mode, string> = {
@@ -159,7 +179,10 @@ const MODE_WORDS: Record<Mode, string> = {
 const key = computed(() => ({ tonic: piece.value.tonic, mode: piece.value.mode }))
 const bpc = computed(() => piece.value.chordBars ?? 2)
 const sevenths = ref(false)
-const chips = computed(() => diatonicChords(piece.value.tonic, piece.value.mode).filter(c => c.token.endsWith('7') === sevenths.value))
+const chips = computed(() => {
+  const all = diatonicChords(piece.value.tonic, piece.value.mode)
+  return sevenths.value ? all.slice(7, 14) : all.slice(0, 7)
+})
 
 // ---- drafts per phrase -------------------------------------------------------------------
 
@@ -341,6 +364,9 @@ const shown = computed(() => {
   flex: 1 1 0;
   min-width: 0;
   height: var(--hit);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   padding: 0 4px;
   border: 0;
   background: transparent;
@@ -349,7 +375,34 @@ const shown = computed(() => {
   overflow: hidden;
   cursor: pointer;
 }
+.hm__now {
+  flex: none;
+  padding: 2px 6px;
+  background: color-mix(in srgb, var(--cyan) 20%, var(--bg));
+  box-shadow: inset 0 0 0 2px var(--cyan);
+  color: var(--cyan);
+  text-transform: none;
+}
 .hm__summary :deep(.pxt) { display: block; overflow: hidden; text-overflow: ellipsis; }
+
+.cvibes { display: grid; gap: 4px; }
+.cvibes__btn {
+  display: grid;
+  gap: 2px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  background: var(--bg-2);
+  box-shadow: inset 3px 0 0 0 var(--gold);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.cvibes__btn:hover, .cvibes__btn:focus-visible { outline: none; background: var(--bg-3); }
+.cvibes__top { display: flex; justify-content: space-between; gap: 8px; }
+.cvibes__name { color: var(--gold); }
+.cvibes__mood { color: var(--subtle); text-transform: none; }
+.cvibes__sym { color: var(--muted); }
 .hm__fold {
   margin-left: auto;
   width: var(--hit);

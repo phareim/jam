@@ -86,7 +86,7 @@ function tap(): void {
 
 <style scoped>
 .bpm { display: flex; align-items: center; gap: 8px; }
-.bpm__field { width: 56px; display: inline-flex; align-items: center; justify-content: center; text-align: center; color: var(--cyan); }
+.bpm__field { width: 56px; display: inline-flex; align-items: center; justify-content: center; text-align: center; color: var(--cyan); font-variant-numeric: tabular-nums; }
 .bpm__drag { cursor: ew-resize; touch-action: none; }
 .bpm__tap { padding: 0 8px; }
 </style>
